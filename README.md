@@ -41,6 +41,8 @@ Windows 多配置生成器的程序位于 `build/Release/rosmontis-mnemonic.exe`
 
 也可以安装 Zig，执行 `./cross-build.sh x86_64-windows-gnu`、`./cross-build.sh aarch64-windows-gnu`、`./cross-build.sh x86_64-linux-musl` 或 `./cross-build.sh aarch64-linux-musl`。环境变量 ZIG 可指定编译器路径、DEST 可指定产物目录。Linux 交叉编译产物静态链接 musl。推荐使用 64 位环境。
 
+推送 `v*` 标签后，GitHub Actions 自动生成五种平台安装包、全平台合包、源码包和 `SHA256SUMS.txt`，并附到 Release 草稿。可以从 Actions 手动运行打包流程并下载产物。发布前可在本机对草稿中的校验清单生成 GPG 签名，上传 `SHA256SUMS.txt.asc` 后再发布。
+
 ## 安全防护与边界
 
 - POSIX：mmap+mlock 锁定输入、Argon2 工作区、自定义 pthread 计算栈。Linux 另设 MADV_DONTDUMP、PR_SET_DUMPABLE=0；POSIX 检查 RLIMIT_CORE=0 是否成功。

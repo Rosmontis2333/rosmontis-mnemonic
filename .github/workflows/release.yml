@@ -1,0 +1,157 @@
+name: Build release packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build and test the universal binaries
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+          lipo -verify_arch arm64 x86_64 build/rosmontis-mnemonic
+          codesign --verify --strict --all-architectures build/rosmontis-mnemonic
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: binaries-macos-universal
+          path: |
+            build/rosmontis-mnemonic
+            build/rosmontis-selftest
+          if-no-files-found: error
+
+  cross:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Zig 0.17.1
+        run: |
+          archive=zig-x86_64-linux-0.17.1.tar.xz
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$archive" "https://ziglang.org/download/0.17.1/$archive"
+          printf '%s  %s\n' 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a "$archive" | sha256sum --check
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
+      - name: Build Windows and Linux binaries
+        run: |
+          export DEST="$PWD/cross-build"
+          while read -r platform target extension; do
+            ./cross-build.sh "$target"
+            ./cross-build.sh "$target" selftest
+            mkdir -p "binaries/binaries-$platform"
+            for name in rosmontis-mnemonic rosmontis-selftest; do
+              cp "$DEST/$name-$target$extension" "binaries/binaries-$platform/$name$extension"
+            done
+          done <<'TARGETS'
+          windows-arm64 aarch64-windows-gnu .exe
+          windows-x64 x86_64-windows-gnu .exe
+          linux-arm64 aarch64-linux-musl
+          linux-x64 x86_64-linux-musl
+          TARGETS
+          sudo prlimit --memlock=unlimited:unlimited -- binaries/binaries-linux-x64/rosmontis-selftest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cross-binaries
+          path: binaries/
+          if-no-files-found: error
+
+  package:
+    needs: [macos, cross]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: binaries-macos-universal
+          path: binaries/binaries-macos-universal
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: cross-binaries
+          path: binaries/
+      - name: Package binaries and generate SHA-256 checksums
+        run: |
+          mkdir -p packages rosmontis/licenses
+          cp README.md rosmontis/
+          cp argon2/LICENSE rosmontis/licenses/Argon2.txt
+          cp vendor/secp256k1-0.8.0/COPYING rosmontis/licenses/libsecp256k1.txt
+          cp vendor/utf8proc-2.12.0/LICENSE.md rosmontis/licenses/utf8proc.md
+          sed -n '1,/\*\//p' vendor/ripemd160.c > rosmontis/licenses/RIPEMD160.txt
+          for platform in macos-universal windows-arm64 windows-x64 linux-arm64 linux-x64; do
+            extension=
+            if [[ "$platform" == windows-* ]]; then extension=.exe; fi
+            mkdir "rosmontis/$platform"
+            for name in rosmontis-mnemonic rosmontis-selftest; do
+              install -m 755 "binaries/binaries-$platform/$name$extension" "rosmontis/$platform/"
+            done
+            directory="rosmontis-$platform"
+            mkdir "$directory"
+            cp -a rosmontis/README.md rosmontis/licenses "rosmontis/$platform/." "$directory/"
+            zip -qr "packages/$directory.zip" "$directory"
+          done
+          zip -qr packages/rosmontis-all-platforms.zip rosmontis
+          git archive --format=zip --prefix=rosmontis-mnemonic/ --output=packages/rosmontis-native-source.zip HEAD
+          cd packages
+          sha256sum -- *.zip > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-packages
+          path: packages/
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-packages
+          path: packages/
+      - name: Create release draft with packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" --json isDraft,assets > release.json; then
+            gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes
+            gh release view "$TAG" --json isDraft,assets > release.json
+          fi
+          if [[ "$(jq -r .isDraft release.json)" != true ]]; then
+            echo 'Release is already published. Packages are available in the workflow artifacts.'
+            exit 0
+          fi
+          missing=()
+          for file in packages/*.zip packages/SHA256SUMS.txt; do
+            name=${file##*/}
+            digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest' release.json)
+            if [[ -z "$digest" ]]; then
+              missing+=("$file")
+            elif [[ "$digest" != "sha256:$(sha256sum "$file" | cut -d ' ' -f 1)" ]]; then
+              echo "Existing draft asset differs: $name" >&2
+              exit 1
+            fi
+          done
+          if (( ${#missing[@]} )); then gh release upload "$TAG" "${missing[@]}"; fi
