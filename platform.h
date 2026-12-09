@@ -13,6 +13,7 @@ int secure_thread_join(secure_thread *,void **);
 int platform_init(size_t);
 int terminal_is_interactive(void);
 int terminal_enter(void);
+int terminal_hide_input(void);
 void terminal_leave(void);
 int terminal_readline(char *,size_t,size_t *);
 double monotonic_seconds(void);

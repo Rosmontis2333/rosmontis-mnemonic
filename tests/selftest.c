@@ -36,13 +36,33 @@ static void *tests(void *arg) {
     keccak256("",0,out);
     if(!matches(out,32,"c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"))return (void *)5;
     wallet_public wallet;
-    if(!wallet_from_mnemonic("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",&wallet))return (void *)6;
+    const char *phrase="abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    if(!wallet_from_mnemonic(phrase,NULL,0,&wallet))return (void *)6;
     if(strcmp(wallet.evm,"0x9858EfFD232B4033E47d90003D41EC34EcaEda94"))return (void *)7;
     if(strcmp(wallet.zpub,"zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs"))return (void *)8;
     for(size_t i=0;i<sizeof(wallet_vectors)/sizeof(wallet_vectors[0]);i++) {
-        if(!wallet_from_entropy(wallet_vectors[i].entropy,&wallet))return (void *)9;
+        if(!wallet_from_entropy(wallet_vectors[i].entropy,NULL,0,&wallet))return (void *)9;
         if(strcmp(wallet.evm,wallet_vectors[i].evm)||strcmp(wallet.zpub,wallet_vectors[i].zpub))return (void *)10;
     }
+    /* Public passphrase vectors checked with ethers and @scure/bip39 + bip32. */
+    if(!wallet_from_mnemonic(phrase,"TREZOR",6,&wallet)
+       || strcmp(wallet.evm,"0x9c32F71D4DB8Fb9e1A58B0a80dF79935e7256FA6")
+       || strcmp(wallet.zpub,"zpub6rXDN3yuixCtvAyzKn3uWLDr8qXKEQ2orduEL5AAysdHZmuPVUL2vbMQDEhp8L9hRsgM8J8idDNPdZjrob8R5e7x7UoYXVdfjDG96TLa7La"))return (void *)11;
+    const char composed[]="中文Ａé", decomposed[]="中文Ae\xcc\x81";
+    wallet_public equivalent;
+    if(!wallet_from_mnemonic(phrase,composed,sizeof(composed)-1,&wallet)
+       || !wallet_from_mnemonic(phrase,decomposed,sizeof(decomposed)-1,&equivalent)
+       || strcmp(wallet.evm,equivalent.evm) || strcmp(wallet.zpub,equivalent.zpub)
+       || strcmp(wallet.evm,"0xd9694D890e9142D1Cc5FD4AC8524e0cBDa2118E0")
+       || strcmp(wallet.zpub,"zpub6r3jfDuUZrK6DwcdVcV9gBkeA2VuGqHjNcorvcajH4ZvYEBDSFUKWhqgRi5XwNYRiikL7hDkUA8mmhrwRRyHUxpiCrYDVJQMaPAyP3wrn8r"))return (void *)12;
+    char long_passphrase[WALLET_PASSPHRASE_MAX+1];
+    memset(long_passphrase,'x',sizeof(long_passphrase));
+    if(!wallet_from_mnemonic(phrase,long_passphrase,WALLET_PASSPHRASE_MAX,&wallet)
+       || strcmp(wallet.evm,"0x09C4F85072fF17010c5b7cF0B78Dd2Cf48c9576c")
+       || strcmp(wallet.zpub,"zpub6qra2GsgCjp8uNXBNcy1HFg2dUFhudxaEwnvF7yMen1XUMoNYvQxskiLYaVrj9xR8jvdhnAnosw3sCmJ7ePHKQXqr2DQeXwAiqVgBUDxt93"))return (void *)13;
+    if(wallet_from_mnemonic(phrase,long_passphrase,sizeof(long_passphrase),&wallet)
+       || wallet_from_mnemonic(phrase,"\xc3",1,&wallet))return (void *)14;
+    wipe(&equivalent,sizeof(equivalent));
     wipe(&wallet,sizeof(wallet));
     wipe(input,sizeof(input));wipe(out,sizeof(out));wipe(salt,sizeof(salt)); return NULL;
 }
@@ -53,5 +73,5 @@ int main(void) {
     if(!rc) rc=secure_thread_join(t,&result);
     platform_shutdown();
     if(rc || result) { printf("Self-test failed: thread=%d vector=%d\n",rc,(int)(intptr_t)result); return 1; }
-    puts("PASS: SHA-256/512 vectors, Argon2d eight lanes/threads, progress, password clearing, locked stacks, BIP84 zpub and EVM vectors"); return 0;
+    puts("PASS: SHA-256/512 vectors, Argon2d eight lanes/threads, progress, password clearing, locked stacks, BIP39 passphrase, BIP84 zpub and EVM vectors"); return 0;
 }

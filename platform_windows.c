@@ -140,10 +140,16 @@ int terminal_enter(void) {
     if(!SetConsoleCtrlHandler(control_handler,TRUE)) { SetConsoleMode(input_handle,saved_input); SetConsoleMode(output_handle,saved_output); return -1; }
     active=1; fputs("\033[?1049h\033[2J\033[H",stdout); return 0;
 }
+int terminal_hide_input(void) {
+    DWORD mode;
+    if(!GetConsoleMode(input_handle,&mode)) return -1;
+    return SetConsoleMode(input_handle,mode & ~ENABLE_ECHO_INPUT)?0:-1;
+}
 void terminal_leave(void) {
     if(active) {
         const char text[]="\033[2J\033[H\033[?1049l"; DWORD written;
         WriteFile(output_handle,text,sizeof(text)-1,&written,NULL);
+        FlushConsoleInputBuffer(input_handle);
         SetConsoleMode(input_handle,saved_input); SetConsoleMode(output_handle,saved_output); active=0;
     }
 }

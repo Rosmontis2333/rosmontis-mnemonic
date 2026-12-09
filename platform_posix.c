@@ -68,8 +68,14 @@ int terminal_enter(void) {
     active=1; signal(SIGINT,interrupted); signal(SIGTERM,interrupted); signal(SIGHUP,interrupted);
     fputs("\033[?1049h\033[2J\033[H",stdout); return 0;
 }
+int terminal_hide_input(void) {
+    struct termios mode;
+    if(tcgetattr(0,&mode)) return -1;
+    mode.c_lflag &= ~(ECHO|ECHONL);
+    return tcsetattr(0,TCSANOW,&mode);
+}
 void terminal_leave(void) {
-    if(active) { const char s[]="\033[2J\033[H\033[?1049l"; write(1,s,sizeof(s)-1); tcsetattr(0,TCSANOW,&saved); active=0; }
+    if(active) { const char s[]="\033[2J\033[H\033[?1049l"; write(1,s,sizeof(s)-1); tcsetattr(0,TCSAFLUSH,&saved); active=0; }
 }
 int terminal_readline(char *out,size_t cap,size_t *len) {
     *len=0;

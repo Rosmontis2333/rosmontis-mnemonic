@@ -1,4 +1,6 @@
-# Vendored cryptographic dependencies
+# Vendored dependencies
+
+utf8proc v2.12.0: https://github.com/JuliaStrings/utf8proc/tree/v2.12.0 (unmodified upstream files). Used for BIP39 passphrase NFKD normalization. License: `utf8proc-2.12.0/LICENSE.md`.
 
 libsecp256k1 v0.8.0: https://github.com/bitcoin-core/secp256k1/tree/v0.8.0 ; MIT license: secp256k1-0.8.0/COPYING. Unmodified upstream files.
 
