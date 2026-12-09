@@ -25,7 +25,8 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'
           cmake --build build --parallel
           ctest --test-dir build --output-on-failure
-          lipo -verify_arch arm64 x86_64 build/rosmontis-mnemonic
+          architectures=$(lipo -archs build/rosmontis-mnemonic | tr ' ' '\n' | sort | paste -sd ' ' -)
+          test "$architectures" = 'arm64 x86_64'
           codesign --verify --strict --all-architectures build/rosmontis-mnemonic
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
