@@ -37,12 +37,17 @@ static int setting(const char *prompt,int fractional,double max,double *value) {
     }
 }
 static int configure(void) {
+    const double default_gb=(double)MEMORY_KIB/1048576.0;
+    char memory_prompt[128], iteration_prompt[128], parallelism_prompt[128];
+    snprintf(memory_prompt,sizeof(memory_prompt),"内存大小 GB [%.9g]（支持小数，最大 4095）：",default_gb);
+    snprintf(iteration_prompt,sizeof(iteration_prompt),"迭代次数 [%u]（1～4294967295）：",(unsigned)TIME_COST);
+    snprintf(parallelism_prompt,sizeof(parallelism_prompt),"并行度 [%u]（1～256）：",(unsigned)ROSMONTIS_LANES);
     puts("自定义 Argon2d 配置");
     for(;;) {
-        double gb=(double)MEMORY_KIB/1048576.0,t=TIME_COST,p=ROSMONTIS_LANES;
-        if(!setting("内存大小 GB [8]（支持小数，最大 4095）：",1,4095,&gb)
-           ||!setting("迭代次数 [32]（1～4294967295）：",0,4294967295.0,&t)
-           ||!setting("并行度 [8]（1～256）：",0,256,&p))return 0;
+        double gb=default_gb,t=TIME_COST,p=ROSMONTIS_LANES;
+        if(!setting(memory_prompt,1,4095,&gb)
+           ||!setting(iteration_prompt,0,4294967295.0,&t)
+           ||!setting(parallelism_prompt,0,256,&p))return 0;
         uint32_t m=(uint32_t)(gb*1048576.0);
         if(m<8*(uint32_t)p) {puts("内存不足：至少需要并行度 × 8 KiB，请重新设置。");continue;}
         memory_kib=m;iterations=(uint32_t)t;parallelism=(uint32_t)p;
@@ -129,7 +134,11 @@ static int application(int argc,char **argv) {
                     unsigned char byte=bit<256?entropy[bit/8]:check[0];
                     index=(index<<1)|((byte>>(7-bit%8))&1);
                 }
-                printf("%s%c",words[index],i%4==3?'\n':' ');
+                const char *word=words[index];
+                fputs(word,stdout);
+                if(i%4==3) putchar('\n');
+                /* With 8-column tab stops, each word advances to the next 16-column boundary. */
+                else fputs(strlen(word)<8?"\t\t":"\t",stdout);
             }
             wallet_public wallet;
             int ok=wallet_from_entropy(entropy,passphrase,passphrase_len,&wallet);

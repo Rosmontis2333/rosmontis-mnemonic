@@ -7,8 +7,8 @@
 #include <argon2.h>
 #include <string.h>
 
-#define ROSMONTIS_MEMORY_KIB (8U * 1024U * 1024U)
-#define ROSMONTIS_ITERATIONS 32U
+#define ROSMONTIS_MEMORY_KIB (4U * 1024U * 1024U)
+#define ROSMONTIS_ITERATIONS 64U
 #define ROSMONTIS_LANES 8U
 
 typedef void (*rosmontis_hash)(const void *,size_t,unsigned char *);

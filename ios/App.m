@@ -79,6 +79,34 @@ static BOOL CopyUTF8(NSString *text,char *out,size_t capacity,size_t *length) {
     return button;
 }
 
+- (UIView *)resultHeading:(NSString *)title value:(UILabel *)value expires:(BOOL)expires {
+    UILabel *heading=Label(title,UIFontTextStyleHeadline);
+    heading.accessibilityTraits|=UIAccessibilityTraitHeader;
+    UIButtonConfiguration *configuration=[UIButtonConfiguration plainButtonConfiguration];
+    configuration.title=@"复制";
+    __weak PadViewController *controller=self;
+    UIAction *copy=[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        (void)action;
+        NSString *text=value.text;
+        if(text.length==0)return;
+        NSDate *expiration=expires ? [NSDate dateWithTimeIntervalSinceNow:60] : nil;
+        [UIPasteboard.generalPasteboard setObjects:@[text] localOnly:YES expirationDate:expiration];
+        NSString *status=expires ? @"已复制助记词，60 秒后过期。"
+                                 : [NSString stringWithFormat:@"已复制 %@。",title];
+        [controller showStatus:status];
+        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,status);
+    }];
+    UIButton *button=[UIButton buttonWithConfiguration:configuration primaryAction:copy];
+    button.accessibilityLabel=[@"复制 " stringByAppendingString:title];
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
+    [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *row=[[UIStackView alloc] initWithArrangedSubviews:@[heading,button]];
+    row.alignment=UIStackViewAlignmentCenter;
+    row.spacing=8;
+    return row;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor=UIColor.systemBackgroundColor;
@@ -101,15 +129,12 @@ static BOOL CopyUTF8(NSString *text,char *out,size_t capacity,size_t *length) {
     [_scroll addSubview:_content];
     UILayoutGuide *layout=_scroll.contentLayoutGuide;
     UILayoutGuide *frame=_scroll.frameLayoutGuide;
-    NSLayoutConstraint *preferredWidth=[_content.widthAnchor constraintEqualToConstant:520];
-    preferredWidth.priority=UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [_content.topAnchor constraintEqualToAnchor:layout.topAnchor constant:28],
         [_content.bottomAnchor constraintEqualToAnchor:layout.bottomAnchor constant:-28],
         [layout.widthAnchor constraintEqualToAnchor:frame.widthAnchor],
-        [_content.centerXAnchor constraintEqualToAnchor:layout.centerXAnchor],
-        [_content.widthAnchor constraintLessThanOrEqualToAnchor:layout.widthAnchor constant:-40],
-        preferredWidth
+        [_content.leadingAnchor constraintEqualToAnchor:layout.leadingAnchor constant:24],
+        [_content.trailingAnchor constraintEqualToAnchor:layout.trailingAnchor constant:-24]
     ]];
 
     UILabel *title=Label(@"Rosmontis",UIFontTextStyleLargeTitle);
@@ -123,7 +148,9 @@ static BOOL CopyUTF8(NSString *text,char *out,size_t capacity,size_t *length) {
     _memory=Field(@"内存大小 GB",UIKeyboardTypeDecimalPad);
     _iterations=Field(@"迭代次数",UIKeyboardTypeNumberPad);
     _lanes=Field(@"并行度",UIKeyboardTypeNumberPad);
-    _memory.text=@"8"; _iterations.text=@"32"; _lanes.text=@"8";
+    _memory.text=@((double)ROSMONTIS_MEMORY_KIB/1048576.0).stringValue;
+    _iterations.text=@(ROSMONTIS_ITERATIONS).stringValue;
+    _lanes.text=@(ROSMONTIS_LANES).stringValue;
     _settings=[[UIStackView alloc] initWithArrangedSubviews:@[
         Label(@"内存大小 GB",UIFontTextStyleFootnote),_memory,
         Label(@"迭代次数",UIFontTextStyleFootnote),_iterations,
@@ -166,9 +193,9 @@ static BOOL CopyUTF8(NSString *text,char *out,size_t capacity,size_t *length) {
         label.lineBreakMode=NSLineBreakByCharWrapping;
     }
     _result=[[UIStackView alloc] initWithArrangedSubviews:@[
-        Label(@"24 个 BIP39 英文助记词",UIFontTextStyleHeadline),_mnemonic,
-        Label(@"EVM 地址",UIFontTextStyleHeadline),_evm,
-        Label(@"Bitcoin 主网 zpub",UIFontTextStyleHeadline),_zpub,
+        [self resultHeading:@"24 个 BIP39 英文助记词" value:_mnemonic expires:YES],_mnemonic,
+        [self resultHeading:@"EVM 地址" value:_evm expires:NO],_evm,
+        [self resultHeading:@"Bitcoin 主网 zpub" value:_zpub expires:NO],_zpub,
         _passphraseStatus]];
     _result.axis=UILayoutConstraintAxisVertical;
     _result.spacing=10;
@@ -187,7 +214,7 @@ static BOOL CopyUTF8(NSString *text,char *out,size_t capacity,size_t *length) {
 }
 
 - (BOOL)readMemory:(double *)memory iterations:(double *)iterations lanes:(double *)lanes {
-    return ReadNumber(_memory,8,4095,NO,memory)
+    return ReadNumber(_memory,(double)ROSMONTIS_MEMORY_KIB/1048576.0,4095,NO,memory)
         && ReadNumber(_iterations,ROSMONTIS_ITERATIONS,UINT32_MAX,YES,iterations)
         && ReadNumber(_lanes,ROSMONTIS_LANES,256,YES,lanes)
         && (uint32_t)(*memory*1048576.0)>=8*(uint32_t)*lanes;

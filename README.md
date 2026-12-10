@@ -7,18 +7,18 @@
 - macOS/Linux：在终端运行 `./rosmontis-mnemonic`。
 - Windows：在 Windows Terminal、PowerShell 或 cmd 中运行 `.\rosmontis-mnemonic.exe`。需要真正的 Windows 控制台，不能重定向输入输出；不支持旧版 Windows 或仅模拟 POSIX PTY 的终端。
 - 原始字符串输入时回显，回车后立即清屏。接着输入可选的 BIP39 passphrase，或直接回车开始计算。程序显示 Argon2 已完成的轮数、百分比和耗时。助记词在替代屏幕中显示，回车清屏退出。
-- Linux 锁页限额需要至少约 8 GiB 加 64 MiB。用 `ulimit -l` 查看当前软限额（KiB）；若硬限额允许，可在启动程序的同一 shell 设置 `ulimit -l 8454144`。若提示不允许，需要管理员配置对应用户的 memlock 限额并重新登录。本程序不会修改系统配置或自动降级。
+- Linux 默认配置建议预留 4 GiB 加 64 MiB 的锁页限额。用 `ulimit -l` 查看当前软限额（KiB）；若硬限额允许，可在启动程序的同一 shell 设置 `ulimit -l 4259840`。若提示不允许，需要管理员配置对应用户的 memlock 限额并重新登录。本程序不会修改系统配置或自动降级。
 - Windows 会申请增大本进程的工作集，再通过 VirtualLock 锁页；权限、可用物理内存或系统策略不允许时停止，不读取秘密。
 
 ## 精确算法
 
 原始字符串按 UTF-8 编码，保留空格和原有的 Unicode 表示。Windows 使用 ReadConsoleW 读取 UTF-16，再在锁定缓冲区中转换为 UTF-8。只移除交互回车产生的行结束符。
 
-原始字节 SHA-512 233 轮 → SHA-256 233 轮 → Argon2d v1.3（m=8388608 KiB，t=32，lanes=8，threads=8，输出 32 字节，盐为 SHA256("rosmontis") 的 32 字节原始摘要）→ SHA3-512 233 轮 → SHA3-256 233 轮 → BIP39 英文 24 词（校验和使用 SHA-256）。
+原始字节 SHA-512 233 轮 → SHA-256 233 轮 → Argon2d v1.3（m=4194304 KiB，t=64，lanes=8，threads=8，输出 32 字节，盐为 SHA256("rosmontis") 的 32 字节原始摘要）→ SHA3-512 233 轮 → SHA3-256 233 轮 → BIP39 英文 24 词（校验和使用 SHA-256）。
 
 第三阶段使用 FIPS 202 的 SHA-3。同一原始输入和 Argon2d 参数会派生出与 v1.3.0 不同的助记词。需要从原始输入重算旧助记词时，请使用生成它的旧版本。
 
-Argon2 内存块按算法要求向下对齐到 lanes×4；仍传入原始 m 参数，工作区预留完整 8 GiB。这与 argon2-cffi 的结果相同。三个平台共用同一份 SHA-2、SHA-3、Argon2 和词表。
+Argon2 内存块按算法要求向下对齐到 lanes×4；仍传入原始 m 参数，默认工作区预留完整 4 GiB。这与 argon2-cffi 的结果相同。三个平台共用同一份 SHA-2、SHA-3、Argon2 和词表。
 
 ## 本地构建
 
@@ -39,7 +39,7 @@ cmake --build build-universal
 
 Windows 多配置生成器的程序位于 `build/Release/rosmontis-mnemonic.exe`；其他平台通常位于 `build/rosmontis-mnemonic`。
 
-发行包中包含 `rosmontis-selftest`（Windows 为 `.exe`），可先运行公开测试向量；该测试不读取秘密，也不执行完整 8 GiB 计算，但同样要求锁页权限。
+发行包中包含 `rosmontis-selftest`（Windows 为 `.exe`），可先运行公开测试向量；该测试不读取秘密，也不执行完整 4 GiB 计算，但同样要求锁页权限。
 
 也可以安装 Zig，执行 `./cross-build.sh x86_64-windows-gnu`、`./cross-build.sh aarch64-windows-gnu`、`./cross-build.sh x86_64-linux-musl` 或 `./cross-build.sh aarch64-linux-musl`。环境变量 ZIG 可指定编译器路径、DEST 可指定产物目录。Linux 交叉编译产物静态链接 musl。推荐使用 64 位环境。
 
@@ -88,7 +88,7 @@ v1.0.3 将正式 Argon2d 迭代次数改为 32，保持 8 GiB 和并行度 8。�
 
 ## v1.2.0：交互配置
 
-`rosmontis-mnemonic` 无参数启动默认使用 8 GiB、32 次、并行度 8。
+`rosmontis-mnemonic` 无参数启动默认使用 4 GiB、64 次、并行度 8。要复现使用旧版 SHA-3 默认参数生成的钱包，请手动设置 8 GiB、32 次、并行度 8。
 `rosmontis-mnemonic config` 或任何其他参数组合会依次询问内存（GB 按 GiB=1024³ 字节）、迭代次数、并行度。参数内容只作开关，不解析其值；不要把秘密放进启动命令。每项回车使用默认值。
 
 内存支持小数，最大 4095 GiB，转换为 KiB 时向下取整；实际 KiB 参数在运行时显示。迭代为 1～4294967295 的整数，并行为 1～256 的整数（通道数和线程数相同），内存不得少于并行度×8 KiB。极大的配置可能耗时极长或因系统资源不足停止。锁定失败仍然停止、不降级。
