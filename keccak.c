@@ -1,8 +1,7 @@
-/* Keccak-f[1600], Keccak-256 domain separator 0x01 (not SHA3-256). */
+/* Shared Keccak-f[1600] permutation for SHA-3 and Ethereum's Keccak-256. */
 #include "keccak.h"
 #include "platform.h"
 #include <stdint.h>
-#include <string.h>
 static uint64_t rotate(uint64_t x,unsigned n) { return n?(x<<n)|(x>>(64-n)):x; }
 static void permute(uint64_t s[25]) {
     static const uint64_t rc[24]={
@@ -25,10 +24,27 @@ static void permute(uint64_t s[25]) {
     }
     wipe(c,sizeof(c));wipe(d,sizeof(d));wipe(b,sizeof(b));
 }
-void keccak256(const void *data,size_t n,unsigned char out[32]) {
-    uint64_t state[25]={0};const unsigned char *p=data;size_t pos=0;
-    while(n--) { state[pos/8]^=(uint64_t)*p++<<(8*(pos%8)); if(++pos==136) {permute(state);pos=0;} }
-    state[pos/8]^=UINT64_C(1)<<(8*(pos%8));state[16]^=UINT64_C(0x80)<<56;permute(state);
-    for(unsigned i=0;i<32;i++)out[i]=(unsigned char)(state[i/8]>>(8*(i%8)));
+static void sponge(const void *data,size_t len,size_t rate,uint64_t suffix,
+                   unsigned char *out,size_t outlen) {
+    uint64_t state[25]={0};
+    const unsigned char *bytes=data;
+    size_t pos=0;
+    for(size_t i=0;i<len;i++) {
+        state[pos/8]^=(uint64_t)bytes[i]<<(8*(pos%8));
+        if(++pos==rate) { permute(state); pos=0; }
+    }
+    state[pos/8]^=suffix<<(8*(pos%8));
+    state[rate/8-1]^=UINT64_C(0x80)<<56;
+    permute(state);
+    for(size_t i=0;i<outlen;i++)out[i]=(unsigned char)(state[i/8]>>(8*(i%8)));
     wipe(state,sizeof(state));
+}
+void keccak256(const void *data,size_t n,unsigned char out[32]) {
+    sponge(data,n,136,0x01,out,32);
+}
+void sha3_256(const void *data,size_t n,unsigned char out[32]) {
+    sponge(data,n,136,0x06,out,32);
+}
+void sha3_512(const void *data,size_t n,unsigned char out[64]) {
+    sponge(data,n,72,0x06,out,64);
 }

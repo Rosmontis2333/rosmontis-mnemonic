@@ -35,6 +35,25 @@ static void *tests(void *arg) {
     for(size_t i=0;i<sizeof(password)-1;i++) if(password[i]) return (void *)4;
     keccak256("",0,out);
     if(!matches(out,32,"c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"))return (void *)5;
+    /* Empty input and the byte before/at each SHA-3 absorption boundary. */
+    static const struct { size_t n; const char *s256, *s512; } sha3_vectors[]={
+        {0,"a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a",
+           "a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26"},
+        {71,"881ad9ffbd7f090efa51cbdfe93da23a0401f4446f7adf150d1c226851cbfff2",
+            "3ccc850d53a1287af7b4560b2ef0d43eb5d9a80d62a0e9cf1dbc040135921104d4395168e90bfc871773ebb34bca1bd67056e1cc7dc7a48ff7c3167d389f117c"},
+        {72,"fe58866b2893c6c40ee832ce40fb6eb4c70ff7c4794380d95c2ebeec62decd31",
+            "5d63f2bbe971a983ac6847480106e4e1264ee3a0befd79954914e1d86e795b2e18238f12fc5e46cb9cc78efdec610a93647cc04e1c23d8caaa6a58c21dd26c07"},
+        {135,"fded8fd9d6551c601eeb3b7c6bc5e5cfd8aad1d015b7e9aaa9c9b9475231d5e2",
+             "d942df0df09ac042cd3b641144c98d8fda0980bb037fc5c0e7f2e9a073b073dc4bb8a8c1f4cb5b45f5805c6523741ed0571d6779b15829b2faa280fc60b50645"},
+        {136,"cf3ccff92480a29160c2d38317c430e14749bfee1788106957dfe73f8c4930e5",
+             "ad8edff4f1b7aa1c63bbe49728ab9b165f7245b3d7102e6f99c261fc15d2d0bf6afef6a491720454a1349fbf5d848854875ac83a1156fd7f6e2a37af26c07fb2"},
+    };
+    for(size_t i=0;i<sizeof(sha3_vectors)/sizeof(sha3_vectors[0]);i++) {
+        sha3_256(input,sha3_vectors[i].n,out);
+        if(!matches(out,32,sha3_vectors[i].s256))return (void *)15;
+        sha3_512(input,sha3_vectors[i].n,out);
+        if(!matches(out,64,sha3_vectors[i].s512))return (void *)16;
+    }
     wallet_public wallet;
     const char *phrase="abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
     if(!wallet_from_mnemonic(phrase,NULL,0,&wallet))return (void *)6;
@@ -73,5 +92,5 @@ int main(void) {
     if(!rc) rc=secure_thread_join(t,&result);
     platform_shutdown();
     if(rc || result) { printf("Self-test failed: thread=%d vector=%d\n",rc,(int)(intptr_t)result); return 1; }
-    puts("PASS: SHA-256/512 vectors, Argon2d eight lanes/threads, progress, password clearing, locked stacks, BIP39 passphrase, BIP84 zpub and EVM vectors"); return 0;
+    puts("PASS: SHA-2, SHA-3 and Keccak vectors, Argon2d eight lanes/threads, progress, password clearing, locked stacks, BIP39 passphrase, BIP84 zpub and EVM vectors"); return 0;
 }

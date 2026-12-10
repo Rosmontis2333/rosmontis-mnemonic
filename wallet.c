@@ -130,12 +130,19 @@ done:
     if(!rc) { wipe(out,sizeof(*out)); }
     return rc;
 }
-int wallet_from_entropy(const unsigned char entropy[32],const char *passphrase,size_t passphrase_len,wallet_public *out) {
-    char phrase[256];unsigned char checksum[32];size_t used=0;sha256(entropy,32,checksum);
+void wallet_mnemonic_from_entropy(const unsigned char entropy[32],char phrase[WALLET_MNEMONIC_CAP]) {
+    unsigned char checksum[32];size_t used=0;sha256(entropy,32,checksum);
     for(unsigned i=0;i<24;i++) {
         unsigned index=0;
         for(unsigned j=0;j<11;j++){unsigned bit=i*11+j;unsigned char b=bit<256?entropy[bit/8]:checksum[0];index=(index<<1)|((b>>(7-bit%8))&1);}
         size_t n=strlen(words[index]);if(i)phrase[used++]=' ';memcpy(phrase+used,words[index],n);used+=n;
     }
-    phrase[used]=0;int rc=wallet_from_mnemonic(phrase,passphrase,passphrase_len,out);wipe(phrase,sizeof(phrase));wipe(checksum,sizeof(checksum));return rc;
+    phrase[used]=0;wipe(checksum,sizeof(checksum));
+}
+int wallet_from_entropy(const unsigned char entropy[32],const char *passphrase,size_t passphrase_len,wallet_public *out) {
+    char phrase[WALLET_MNEMONIC_CAP];
+    wallet_mnemonic_from_entropy(entropy,phrase);
+    int rc=wallet_from_mnemonic(phrase,passphrase,passphrase_len,out);
+    wipe(phrase,sizeof(phrase));
+    return rc;
 }

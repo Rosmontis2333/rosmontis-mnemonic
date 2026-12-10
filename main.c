@@ -1,5 +1,4 @@
-#include "platform.h"
-#include "sha2.h"
+#include "derive.h"
 #include "wallet.h"
 #include <argon2.h>
 #include <stdio.h>
@@ -10,12 +9,12 @@
 #include <math.h>
 #include "words.h"
 #ifndef MEMORY_KIB
-#define MEMORY_KIB (8U * 1024U * 1024U)
+#define MEMORY_KIB ROSMONTIS_MEMORY_KIB
 #endif
 #ifndef TIME_COST
-#define TIME_COST 32
+#define TIME_COST ROSMONTIS_ITERATIONS
 #endif
-static uint32_t memory_kib=MEMORY_KIB, iterations=TIME_COST, parallelism=8;
+static uint32_t memory_kib=MEMORY_KIB, iterations=TIME_COST, parallelism=ROSMONTIS_LANES;
 /* Settings are public, read before any secret or protected work is allocated. */
 static int setting(const char *prompt,int fractional,double max,double *value) {
     char line[128];
@@ -40,7 +39,7 @@ static int setting(const char *prompt,int fractional,double max,double *value) {
 static int configure(void) {
     puts("自定义 Argon2d 配置");
     for(;;) {
-        double gb=(double)MEMORY_KIB/1048576.0,t=TIME_COST,p=8;
+        double gb=(double)MEMORY_KIB/1048576.0,t=TIME_COST,p=ROSMONTIS_LANES;
         if(!setting("内存大小 GB [8]（支持小数，最大 4095）：",1,4095,&gb)
            ||!setting("迭代次数 [32]（1～4294967295）：",0,4294967295.0,&t)
            ||!setting("并行度 [8]（1～256）：",0,256,&p))return 0;
@@ -81,14 +80,6 @@ static int read_secret(char *s,size_t cap,size_t *n,const char *prompt) {
     if(rc) wipe(s,cap);
     return rc;
 }
-static void rounds(const void *input,size_t len,unsigned char out[32]) {
-    unsigned char tmp[64],next[64];
-    sha512(input,len,tmp);
-    for(int i=1;i<233;i++) { sha512(tmp,64,next); memcpy(tmp,next,64); }
-    sha256(tmp,64,next); memcpy(tmp,next,32);
-    for(int i=1;i<233;i++) { sha256(tmp,32,next); memcpy(tmp,next,32); }
-    memcpy(out,tmp,32); wipe(tmp,64); wipe(next,64);
-}
 static int application(int argc,char **argv) {
     (void)argv; (void)argc;
     if(!terminal_is_interactive()) {
@@ -106,37 +97,30 @@ static int application(int argc,char **argv) {
     puts("Rosmontis 助记词生成器\n");
     size_t n=0,passphrase_len=0; int code=0;
     if(read_secret(input,INPUT_CAP,&n,"请输入字符串：")) return 130;
-    if(terminal_hide_input()) {
-        fputs("无法关闭终端回显，已停止。\n",stderr); return 2;
-    }
     if(read_secret(passphrase,PASSPHRASE_CAP,&passphrase_len,
                    "BIP39 passphrase（可选，直接回车使用空值）：")
        || passphrase_len>WALLET_PASSPHRASE_MAX) {
         fprintf(stderr,"读取 passphrase 失败。输入上限为 %u 个 UTF-8 字节。\n",WALLET_PASSPHRASE_MAX);
         return 1;
     }
+    if(terminal_hide_input()) {
+        fputs("无法关闭终端回显，已停止。\n",stderr); return 2;
+    }
     {
-        unsigned char pre[32],salt[32],derived[32],entropy[32],check[32];
+        unsigned char pre[32],derived[32],entropy[32],check[32];
         puts("阶段 1/3：SHA-512 × 233 → SHA-256 × 233"); fflush(stdout);
-        rounds(input,n,pre); sha256("rosmontis",9,salt);
+        rosmontis_hash_rounds(input,n,sha512,sha256,pre);
         wipe(input,INPUT_CAP);
         printf("阶段 2/3：Argon2d：%.9g GiB（%u KiB）、%u 次、并行度 %u\n",(double)memory_kib/1048576.0,memory_kib,iterations,parallelism); fflush(stdout);
         argon_start=monotonic_seconds();
         rosmontis_argon_progress(0, iterations);
-        argon2_context ctx={0};
-        ctx.out=derived; ctx.outlen=32; ctx.pwd=pre; ctx.pwdlen=32;
-        ctx.salt=salt; ctx.saltlen=32;
-        ctx.t_cost=iterations; ctx.m_cost=memory_kib; ctx.lanes=parallelism; ctx.threads=parallelism;
-        ctx.version=ARGON2_VERSION_13;
-        ctx.allocate_cbk=argon_alloc; ctx.free_cbk=argon_free;
-        ctx.flags=ARGON2_FLAG_CLEAR_PASSWORD;
-        int rc=argon2_ctx(&ctx,Argon2_d);
+        int rc=rosmontis_argon2d(pre,memory_kib,iterations,parallelism,argon_alloc,argon_free,derived);
         putchar('\n'); fflush(stdout);
         wipe(pre,32);
         if(rc!=ARGON2_OK) { fprintf(stderr,"计算失败：%s\n",argon2_error_message(rc)); code=1; }
         else {
-            puts("阶段 3/3：SHA-512 × 233 → SHA-256 × 233 → BIP39"); fflush(stdout);
-            rounds(derived,32,entropy); sha256(entropy,32,check);
+            puts("阶段 3/3：SHA3-512 × 233 → SHA3-256 × 233 → BIP39"); fflush(stdout);
+            rosmontis_hash_rounds(derived,32,sha3_512,sha3_256,entropy); sha256(entropy,32,check);
             puts("\n24 个 BIP39 英文助记词：\n");
             for(int i=0;i<24;i++) {
                 unsigned int index=0;
@@ -145,7 +129,7 @@ static int application(int argc,char **argv) {
                     unsigned char byte=bit<256?entropy[bit/8]:check[0];
                     index=(index<<1)|((byte>>(7-bit%8))&1);
                 }
-                printf("%02d. %-9s%s",i+1,words[index],i%4==3?"\n":"  ");
+                printf("%s%c",words[index],i%4==3?'\n':' ');
             }
             wallet_public wallet;
             int ok=wallet_from_entropy(entropy,passphrase,passphrase_len,&wallet);
@@ -158,7 +142,7 @@ static int application(int argc,char **argv) {
             wipe(&wallet,sizeof(wallet));
             wipe(entropy,32); wipe(check,32);
         }
-        wipe(derived,32); wipe(salt,32);
+        wipe(derived,32);
     }
     wipe(passphrase,PASSPHRASE_CAP);
     size_t k;
