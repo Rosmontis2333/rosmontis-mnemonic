@@ -8,8 +8,8 @@
 #include <string.h>
 
 #define ROSMONTIS_MEMORY_KIB (4U * 1024U * 1024U)
-#define ROSMONTIS_ITERATIONS 64U
-#define ROSMONTIS_LANES 8U
+#define ROSMONTIS_ITERATIONS 256U
+#define ROSMONTIS_LANES 4U
 
 typedef void (*rosmontis_hash)(const void *,size_t,unsigned char *);
 
